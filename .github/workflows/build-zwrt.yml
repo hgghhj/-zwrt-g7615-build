@@ -109,10 +109,10 @@ jobs:
           path: |
             zwrt/.ccache
             zwrt/dl
-          key: zwrt-ccache-${{ hashFiles('configs/**') }}-${{ github.run_id }}
+          key: zwrt-v2-ccache-${{ hashFiles('configs/**') }}-${{ github.run_id }}
           restore-keys: |
-            zwrt-ccache-${{ hashFiles('configs/**') }}-
-            zwrt-ccache-
+            zwrt-v2-ccache-${{ hashFiles('configs/**') }}-
+            zwrt-v2-ccache-
 
       - name: Add custom feeds / plugins (optional)
         working-directory: zwrt
@@ -204,8 +204,8 @@ jobs:
       - name: Download sources
         working-directory: zwrt
         run: |
+          # dl/go-mod-cache 含必需的小文件，保留下载器已校验的内容。
           make download -j$(nproc)
-          find dl -type f -size -1024c -exec rm -f {} \;
 
           echo "===== 下载完成后的磁盘空间 ====="
           df -h
