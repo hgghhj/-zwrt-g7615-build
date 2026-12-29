@@ -38,6 +38,7 @@ jobs:
 
       # 限制 ccache 容量上限，为 dl 下载缓存保留空间
       CCACHE_MAXSIZE: 6G
+      FTTR_BUILD: ${{ inputs.config_file == 'configs/g7615-fttr.config' }}
       REQUIRED_PACKAGES: >-
         zte-audit luci-app-zte-audit luci-app-zmesh nlbwmon luci-app-nlbwmon
         luci-app-ddns luci-app-wol adguardhome luci-app-ttyd tailscale kmod-mtd-rw
@@ -89,6 +90,10 @@ jobs:
           DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
           tag="zwrt-${DATE}-${SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [ "$FTTR_BUILD" = true ]; then
+            tag="$tag-fttr"
+            echo "REQUIRED_PACKAGES=$REQUIRED_PACKAGES luci-app-zte-fttr zte-fttrd kmod-zte-zx279201 kmod-i2c-gpio zmeshd zmeshd-ir" >> "$GITHUB_ENV"
+          fi
           existing=$(git ls-remote --tags origin "refs/tags/$tag")
           if [ -n "$existing" ]; then
             echo "::error::Tag already exists: $tag"
@@ -175,6 +180,9 @@ jobs:
             echo "::error::Expected initramfs to be disabled after defconfig"
             exit 1
           }
+          if [ "$FTTR_BUILD" = true ]; then
+            required+=(CONFIG_ZMESH_BUILD_FULL CONFIG_ZMESH_ZTE_ROOMPON)
+          fi
           for pkg in $REQUIRED_PACKAGES; do
             required+=("CONFIG_PACKAGE_$pkg")
           done
@@ -277,10 +285,12 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ inputs.config_file == 'configs/g7615-fttr.config' }}
           overwrite_files: false
           tag_name: ${{ steps.zwrt.outputs.tag }}
           name: "ZWRT ${{ steps.zwrt.outputs.tag }}"
           body: |
+            ${{ inputs.config_file == 'configs/g7615-fttr.config' && 'G7615 FTTR 管理测试版。下行光口及子光猫注册未验证，服务默认关闭。' || '' }}
             - Source: `fxfall/ZWRT@next` (`${{ steps.zwrt.outputs.sha }}`)
             - Config: `${{ inputs.config_file || 'configs/my.config' }}`
             - Config commit: `${{ github.sha }}`
