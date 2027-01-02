@@ -69,9 +69,12 @@ jobs:
           df -h
 
       - name: Install build dependencies
+        timeout-minutes: 15
+        shell: bash
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y \
+          apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=60)
+          sudo apt-get "${apt_options[@]}" update -y
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get "${apt_options[@]}" install -y --no-install-recommends \
             ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
             gcc-multilib g++-multilib git gperf haveged help2man intltool \
