@@ -154,7 +154,10 @@ jobs:
           echo "===== 原始配置内容 ====="
           cat "${CONFIG_FILE}"
 
-          cp "${CONFIG_FILE}" zwrt/.config
+          # Upstream split G7615 out of the shared zx279133 subtarget.
+          sed -e 's/^CONFIG_TARGET_zte_zx279133=y$/CONFIG_TARGET_zte_zx279132=y/' \
+              -e 's/^CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y$/CONFIG_TARGET_zte_zx279132_DEVICE_zte_g7615=y/' \
+              "${CONFIG_FILE}" > zwrt/.config
 
           if [ "${ENABLE_CCACHE}" = "true" ]; then
             printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> zwrt/.config
@@ -179,8 +182,8 @@ jobs:
       - name: Verify G7615 required config
         working-directory: zwrt
         run: |
-          required=(CONFIG_TARGET_zte CONFIG_TARGET_zte_zx279133
-                    CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615)
+          required=(CONFIG_TARGET_zte CONFIG_TARGET_zte_zx279132
+                    CONFIG_TARGET_zte_zx279132_DEVICE_zte_g7615)
           grep -Fxq '# CONFIG_TARGET_ROOTFS_INITRAMFS is not set' .config || {
             echo "::error::Expected initramfs to be disabled after defconfig"
             exit 1
@@ -198,7 +201,7 @@ jobs:
               failed=1
             }
           done
-          if grep -E '^CONFIG_TARGET_.*_DEVICE_.*=y$' .config | grep -Fxv 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y'; then
+          if grep -E '^CONFIG_TARGET_.*_DEVICE_.*=y$' .config | grep -Fxv 'CONFIG_TARGET_zte_zx279132_DEVICE_zte_g7615=y'; then
             echo "::error::Unexpected device selected"
             exit 1
           fi
@@ -255,7 +258,7 @@ jobs:
         run: |
           mkdir -p release
 
-          find zwrt/bin/targets/zte/zx279133 \
+          find zwrt/bin/targets/zte/zx279132 \
             -maxdepth 1 -type f \
             -exec cp -v {} release/ \;
 
@@ -267,8 +270,8 @@ jobs:
           git rev-parse HEAD > release/config-repo-commit.txt
           git -C zwrt rev-parse HEAD > release/zwrt-source-commit.txt
 
-          if [ "${ALL_KMODS}" = "true" ] && [ -d zwrt/bin/targets/zte/zx279133/packages ]; then
-            tar -C zwrt/bin/targets/zte/zx279133 -cf - packages | zstd -T0 -9 -o release/zwrt-kmods-packages.tar.zst
+          if [ "${ALL_KMODS}" = "true" ] && [ -d zwrt/bin/targets/zte/zx279132/packages ]; then
+            tar -C zwrt/bin/targets/zte/zx279132 -cf - packages | zstd -T0 -9 -o release/zwrt-kmods-packages.tar.zst
           fi
 
           manifests=(release/*-zte_g7615.manifest)
