@@ -241,7 +241,18 @@ jobs:
             ccache -z || true
           fi
 
+          (
+            while sleep 120; do
+              date -u
+              df -h /
+              ps -eo comm,pcpu,rss --sort=-pcpu | head -n 6 || true
+            done
+          ) &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
           make -j$(nproc) || make -j1 V=s
+          kill "$monitor_pid" 2>/dev/null || true
+          trap - EXIT
 
           if [ "${ENABLE_CCACHE}" = "true" ]; then
             echo "===== ccache 命中率统计 ====="
