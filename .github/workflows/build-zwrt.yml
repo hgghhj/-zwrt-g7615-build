@@ -2,6 +2,8 @@
 name: Build ZWRT Firmware
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       config_file:
@@ -67,9 +69,12 @@ jobs:
           df -h
 
       - name: Install build dependencies
+        timeout-minutes: 15
+        shell: bash
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y \
+          apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=60)
+          sudo apt-get "${apt_options[@]}" update -y
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get "${apt_options[@]}" install -y --no-install-recommends \
             ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
             gcc-multilib g++-multilib git gperf haveged help2man intltool \
@@ -82,10 +87,10 @@ jobs:
 
           sudo apt-get clean
 
-      - name: Clone fxfall/ZWRT (next)
+      - name: Clone fxfall/ZWRT (master)
         id: zwrt
         run: |
-          git clone --depth=1 -b next https://github.com/fxfall/ZWRT.git zwrt
+          git clone --depth=1 -b master https://github.com/fxfall/ZWRT.git zwrt
           SHA=$(git -C zwrt rev-parse --short HEAD)
           DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
@@ -174,8 +179,8 @@ jobs:
       - name: Verify G7615 required config
         working-directory: zwrt
         run: |
-          required=(CONFIG_TARGET_zte CONFIG_TARGET_zte_zx279133
-                    CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615)
+          required=(CONFIG_TARGET_zte CONFIG_TARGET_zte_zx279132
+                    CONFIG_TARGET_zte_zx279132_DEVICE_zte_g7615)
           grep -Fxq '# CONFIG_TARGET_ROOTFS_INITRAMFS is not set' .config || {
             echo "::error::Expected initramfs to be disabled after defconfig"
             exit 1
@@ -193,7 +198,7 @@ jobs:
               failed=1
             }
           done
-          if grep -E '^CONFIG_TARGET_.*_DEVICE_.*=y$' .config | grep -Fxv 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y'; then
+          if grep -E '^CONFIG_TARGET_.*_DEVICE_.*=y$' .config | grep -Fxv 'CONFIG_TARGET_zte_zx279132_DEVICE_zte_g7615=y'; then
             echo "::error::Unexpected device selected"
             exit 1
           fi
@@ -233,7 +238,18 @@ jobs:
             ccache -z || true
           fi
 
+          (
+            while sleep 120; do
+              date -u
+              df -h /
+              ps -eo comm,pcpu,rss --sort=-pcpu | head -n 6 || true
+            done
+          ) &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
           make -j$(nproc) || make -j1 V=s
+          kill "$monitor_pid" 2>/dev/null || true
+          trap - EXIT
 
           if [ "${ENABLE_CCACHE}" = "true" ]; then
             echo "===== ccache 命中率统计 ====="
@@ -250,7 +266,7 @@ jobs:
         run: |
           mkdir -p release
 
-          find zwrt/bin/targets/zte/zx279133 \
+          find zwrt/bin/targets/zte/zx279132 \
             -maxdepth 1 -type f \
             -exec cp -v {} release/ \;
 
@@ -262,8 +278,8 @@ jobs:
           git rev-parse HEAD > release/config-repo-commit.txt
           git -C zwrt rev-parse HEAD > release/zwrt-source-commit.txt
 
-          if [ "${ALL_KMODS}" = "true" ] && [ -d zwrt/bin/targets/zte/zx279133/packages ]; then
-            tar -C zwrt/bin/targets/zte/zx279133 -cf - packages | zstd -T0 -9 -o release/zwrt-kmods-packages.tar.zst
+          if [ "${ALL_KMODS}" = "true" ] && [ -d zwrt/bin/targets/zte/zx279132/packages ]; then
+            tar -C zwrt/bin/targets/zte/zx279132 -cf - packages | zstd -T0 -9 -o release/zwrt-kmods-packages.tar.zst
           fi
 
           manifests=(release/*-zte_g7615.manifest)
@@ -282,7 +298,16 @@ jobs:
           echo "===== 固件文件列表 ====="
           ls -lh release/
 
+      - name: Upload G7615 firmware
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: G7615-sysupgrade-${{ github.run_number }}
+          path: release/*
+          if-no-files-found: error
+
       - name: Publish GitHub Release
+        if: github.event_name != 'push'
         uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ inputs.config_file == 'configs/g7615-fttr.config' }}
@@ -291,7 +316,7 @@ jobs:
           name: "ZWRT ${{ steps.zwrt.outputs.tag }}"
           body: |
             ${{ inputs.config_file == 'configs/g7615-fttr.config' && 'G7615 FTTR 管理测试版。下行光口及子光猫注册未验证，服务默认关闭。' || '' }}
-            - Source: `fxfall/ZWRT@next` (`${{ steps.zwrt.outputs.sha }}`)
+            - Source: `fxfall/ZWRT@master` (`${{ steps.zwrt.outputs.sha }}`)
             - Config: `${{ inputs.config_file || 'configs/my.config' }}`
             - Config commit: `${{ github.sha }}`
             - Build timeout: 360 minutes
